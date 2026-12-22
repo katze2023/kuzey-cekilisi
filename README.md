@@ -19,10 +19,10 @@ Arkadaş grubu, sınıf ya da ofis için bir çekiliş odası açarsınız; herk
 ## ✨ Özellikler
 
 ### Hesap
-- E-posta + şifre ile kayıt, e-posta **veya** `@kullanıcıadı` ile giriş
+- E-posta + şifre ile kayıt ve giriş; kayıtta benzersiz bir `@kullanıcıadı` seçilir
 - Google hesabıyla tek tıkla giriş
 - Şifremi unuttum (e-posta ile sıfırlama)
-- Hesap ayarları: görünen ad, kullanıcı adı, e-posta ve şifre değiştirme, hesabı ve tüm verileri kalıcı olarak silme
+- Hesap ayarları: görünen ad, kullanıcı adı, e-posta ve şifre değiştirme, hesabı kalıcı olarak silme
 
 ### Çekiliş odaları
 - Etkinlik adı, hediye bütçesi ve teslim tarihiyle oda oluşturma
@@ -86,11 +86,11 @@ Tarayıcı (React + Vite)
 | `draws/{drawId}` | Çekiliş odası, kurallar, durum | Giriş yapmış kullanıcılar kimliğiyle açabilir; listeleme yalnızca üyelere |
 | `draws/{id}/participants/{uid}` | Katılımcı ve ipucu | Oda üyeleri |
 | `draws/{id}/assignments/{uid}` | Kimin kimi çektiği | **Yalnızca çeken kişi** |
-| `drawInvites/{kod}` | Davet kodu | Giriş yapmış kullanıcılar |
+| `inviteCodes/{kod}`, `drawInvites/{kod}` | Davet kodu → oda | Giriş yapmış kullanıcılar (listeleme kapalı) |
 | `trees/{uid}` ve `ornaments` | Ağaç ve süsler (mektup içeriği değil) | Giriş yapmış kullanıcılar |
 | `trees/{uid}/letterSecrets/{id}` | Mektup içeriği | Gönderen; ağaç sahibi yalnızca kilit açıldıktan sonra |
 
-Ayrıntılı veri şeması `firebase-blueprint.json`, güvenlik tasarımı ve saldırı senaryoları `security_spec.md` dosyasındadır.
+Uygulamanın adım adım nasıl çalıştığı (kayıt, davet, eşleştirme algoritması, kör çekiliş, zaman kilidi, güvenlik kuralları ve bilinen sınırlar) **[docs/CALISMA_MANTIGI.md](docs/CALISMA_MANTIGI.md)** belgesinde anlatılıyor. Veri şeması `firebase-blueprint.json`, saldırı senaryoları `security_spec.md` dosyasındadır.
 
 **Eşleştirme algoritması:** `src/lib/solver.ts`, hariç tutma ve karşılıklı eşleşme kurallarını sağlayan bir eşleşmeyi geri izlemeli (backtracking) arama ile bulur, rastgeleliği `crypto` tabanlı üretir ve sonucu doğrular (kimse kendini çekmez, herkes tam bir kez verir ve alır).
 
@@ -101,6 +101,7 @@ Ayrıntılı veri şeması `firebase-blueprint.json`, güvenlik tasarımı ve sa
 ├── firestore.rules         Firestore güvenlik kuralları
 ├── firebase-blueprint.json Veri şeması
 ├── security_spec.md        Güvenlik tasarımı
+├── docs/CALISMA_MANTIGI.md Uygulamanın çalışma mantığı
 ├── public/                 Manzara görselleri
 ├── docs/screenshots/       README görselleri
 └── src/
