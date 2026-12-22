@@ -66,7 +66,7 @@ Toplu yazma sayesinde "kullanıcı adı alındı ama profil oluşmadı" gibi yar
 ### Giriş
 - **E-posta + şifre:** Giriş alanında `@` yoksa uygulama, kullanıcı adıyla girişi bilinçli olarak reddeder. Sebebi şudur: kullanıcı adını e-postaya çevirmek için giriş yapmadan `usernames` tablosunu okumak gerekirdi, ama kurallar bunu yasaklar. Böylece kullanıcı adlarından e-posta adresi toplanamaz.
 - **Google ile giriş:** Açılır pencereyle giriş yapılır. İlk girişte e-postanın `@` öncesinden ve uid'den geçerli bir kullanıcı adı adayı üretilir (`buildGoogleUsernameCandidate`). Ad alınmışsa farklı bir aday denenir. Hatalı alan adı (`auth/unauthorized-domain`) veya kapalı sağlayıcı gibi durumlar kullanıcıya Türkçe ve anlaşılır biçimde açıklanır (`formatGoogleAuthError`). Ham SDK hata metni ekrana basılmaz.
-- **Anonim oturum desteklenmez.**
+- **Anonim oturum desteklenmez.** Firebase'de anonim giriş açılsa bile kurallar anonim hesapları hiçbir veriye erişemeyen kullanıcı olarak görür (`sign_in_provider != 'anonymous'`).
 - **Şifre sıfırlama:** `sendPasswordResetForEmail`, Firebase'in sıfırlama e-postasını kullanıcının seçili dilinde gönderir.
 
 ### Davet bağlantısıyla gelen kullanıcı
@@ -82,7 +82,7 @@ Görünen ad, kullanıcı adı, e-posta (doğrulama e-postasıyla) ve şifre de�
 5. Firebase Auth hesabı silinir; başarısız olursa bir kez daha denenir.
 6. Tarayıcıdaki uygulama verileri temizlenir, yalnızca dil tercihi korunur.
 
-> Kullanıcı adı değiştirme ve hesap silme işlemlerinin depodaki `firestore.rules` ile uyumu için [15. bölüme](#15-bilinen-sınırlar-ve-uyumsuzluklar) bakın.
+**Kullanıcı adı değiştirme** de tek toplu yazmayla yapılır: yeni `usernames/{yeniAd}` belgesi oluşturulur, `users/{uid}` yeni ada çevrilir, ağaçtaki kullanıcı adı güncellenir ve eski `usernames/{eskiAd}` belgesi silinir. Kurallar, yeni adın gerçekten bu kullanıcıya rezerve edildiğini ve eski rezervasyonun aynı işlemde bırakıldığını denetler. Böylece bir kişinin elinde iki ad kalmaz, ad da boşa çıkmaz.
 
 ## 4. Çekiliş odası: oluşturma, davet, katılma
 
@@ -197,6 +197,7 @@ Kural iki belgenin birlikte oluşturulmasını şart koşar (`existsAfter`). Bö
 - Kilit **sunucu saatiyle** (`request.time`) kontrol edilir. Bilgisayarın saatini ileri almak işe yaramaz; o andan önce ağaç sahibi mektup belgelerini okumaya çalışırsa Firestore isteği reddeder.
 - İstemci de kilit açılmadan bu belgelere dinleyici açmaz. Ekranda geri sayım gösterilir.
 - Gönderen kendi mektubunu her zaman okuyabilir.
+- **Düzenleme penceresi:** Gönderen, kilit açılmadan bir saat öncesine kadar, yani **31 Aralık 2026, 19:00 (TSİ) = 16:00 UTC** öncesinde mektubunun metnini ve süs stilini değiştirebilir ya da mektubu tamamen silebilir. Stil değişirse süs belgesi aynı işlemde güncellenmelidir; silmede süs ile mektup birlikte silinmelidir. Bu da sunucu saatiyle denetlenir (`isLetterEditable()`). İstemci de aynı tarihi `treeLock.ts` içinde tutar ve saat farklarına karşı küçük bir pay bırakır.
 - Açılan mektupların okunup okunmadığı tarayıcıda yerel olarak tutulur (`markLetterAsRead`).
 
 ## 10. Firestore veri modeli
@@ -227,15 +228,21 @@ Ayrıntılı şema ve alan sınırları `firebase-blueprint.json` dosyasındadı
 
 Tarayıcı veritabanıyla doğrudan konuştuğu için asıl güvenlik `firestore.rules` dosyasındadır. Temel ilkeler:
 
-1. **Önce kimlik:** Hemen her işlem giriş yapmış olmayı gerektirir. E-posta doğrulaması şu an kapalıdır; `isVerified()` fonksiyonundaki tek satır değiştirilerek açılabilir.
+1. **Önce kimlik:** Hemen her işlem giriş yapmış ve **anonim olmayan** bir hesap gerektirir (e-posta/şifre ya da Google). E-posta doğrulaması şu an kapalıdır; `isVerified()` fonksiyonundaki tek satır değiştirilerek açılabilir.
 2. **Kişisel veri izolasyonu:** `users/{uid}` (e-posta burada) yalnızca sahibine açıktır. `usernames` tek tek okunabilir ama **listelenemez**, yani kullanıcı adları toplu olarak çekilemez.
 3. **Herkes yalnızca kendini ekler:** Bir odaya katılırken ya da ayrılırken `participantIds` listesinde yalnızca bir kişilik değişiklik yapılabilir, o kişi de isteği yapanın kendisi olmalıdır (`isSelfJoiningOrLeaving`). Oda sahibi listeye başkasını ekleyemez, sahipliği devredemez.
-4. **Kör eşleşme:** `assignments` belgeleri yalnızca oda sahibi tarafından, yalnızca odanın `open` → `drawn` geçtiği aynı işlemde yazılabilir. Veren ve alıcı aynı kişi olamaz, ikisi de katılımcı olmalıdır. Okuma yalnızca verenin kendisine açıktır.
-5. **Son durum kilidi:** `drawn` durumundaki oda bir daha güncellenemez ya da silinemez.
-6. **Zaman kilidi:** Mektup içeriği ağaç sahibine yalnızca sunucu saati açılma anını geçince açılır.
-7. **Alan doğrulama:** Her metin alanı için tür, en az ve en fazla uzunluk kontrolü vardır. Tehlikeli HTML etiketleri, `javascript:` ve `data:` adresleri ile `onerror=` gibi olay öznitelikleri kural düzeyinde de reddedilir. Ad ve başlık gibi tek satırlık alanlarda `<`, `>` ve satır sonu yasaktır. Belgelere tanımsız ek alan eklenmesi engellenir (`hasOnly`). `createdAt` gibi zaman damgaları sunucu saatine eşit olmak zorundadır, yani geçmiş tarihli kayıt uydurulamaz.
+4. **Mühürlü çekiliş:** Oda `drawn` durumuna ancak en az 2 katılımcı varsa ve aynı işlemde `private/seal` mührü yazılmışsa geçebilir. Mühür `{ alıcıUid: verenUid }` biçiminde bir haritadır ve kurallar şunları denetler:
+   - Haritadaki kayıt sayısı katılımcı sayısına eşittir.
+   - Anahtarlar (alıcılar) ve değerler (verenler) yalnızca bu odanın katılımcılarıdır.
+   - Değerler birbirinden farklıdır. Harita anahtarları zaten tekil olduğu için sonuç şudur: **herkes tam bir kez verir ve tam bir kez alır.**
+   - Mühür hiç kimse tarafından okunamaz, değiştirilemez ya da silinemez.
+5. **Kör eşleşme:** `assignments` belgeleri yalnızca oda sahibi tarafından, yalnızca odanın `open` → `drawn` geçtiği aynı işlemde yazılabilir. Veren ve alıcı aynı kişi olamaz, ikisi de katılımcı olmalıdır ve her eşleşme mühürle **birebir** uyuşmalıdır. Odada "karşılıklı eşleşme olmasın" açıksa, alıcı bu verene hediye veren kişi olamaz; bu da sunucu tarafında denetlenir. Okuma yalnızca verenin kendisine açıktır.
+6. **Son durum kilidi:** `drawn` durumundaki oda bir daha güncellenemez ya da silinemez.
+7. **Zaman kilidi:** Mektup içeriği ağaç sahibine yalnızca sunucu saati açılma anını geçince açılır. Gönderenin düzenleme ve silme hakkı bundan bir saat önce kapanır.
+8. **Hesap kapatma:** Kullanıcı yalnızca kendi `users` ve `trees` belgesini silebilir. Kullanıcı adı rezervasyonunu da yalnızca sahibi, profil artık o adı göstermiyorsa (hesap aynı işlemde silindiğinde ya da ad değiştiğinde) bırakabilir.
+9. **Alan doğrulama:** Her metin alanı için tür, en az ve en fazla uzunluk kontrolü vardır. Tehlikeli HTML etiketleri, `javascript:` ve `data:` adresleri ile `onerror=` gibi olay öznitelikleri kural düzeyinde de reddedilir. Ad ve başlık gibi tek satırlık alanlarda `<`, `>` ve satır sonu yasaktır. `usernames`, `ornaments`, `letterSecrets` ve mühür belgelerinde tanımsız ek alan eklenmesi engellenir (`hasOnly`), bu belgelerdeki `createdAt` zaman damgası da sunucu saatine eşit olmak zorundadır. Mektup güncellemesinde yalnızca metin, stil ve `updatedAt` değişebilir.
 
-`security_spec.md` dosyası bu kuralların hangi saldırılara karşı tasarlandığını 12 örnek senaryoyla ("Dirty Dozen") anlatır.
+`security_spec.md` dosyası ilk tasarım aşamasında yazılmış 12 saldırı senaryosunu ("Dirty Dozen") anlatır. Bu belgedeki bazı alan adları ve maddeler güncel kurallarla birebir örtüşmez (15. bölüm).
 
 ## 12. Girdi temizleme ve hata yönetimi
 
@@ -278,17 +285,12 @@ Tarayıcı veritabanıyla doğrudan konuştuğu için asıl güvenlik `firestore
 
 ## 15. Bilinen sınırlar ve uyumsuzluklar
 
-Kod incelenirken bulunan ve dürüstçe belirtilmesi gereken noktalar:
+Kod ve güncel kurallar incelenirken bulunan, dürüstçe belirtilmesi gereken noktalar:
 
 1. **Eşleşmeler oda sahibinin tarayıcısında hesaplanır.** Kurallar, sonuçların depolandıktan sonra kimse tarafından okunamamasını sağlar. Ancak hesaplama anında tüm eşleşmeler oda sahibinin tarayıcı belleğindedir (işlem bitince silinir). Değiştirilmiş bir istemci kullanan bir oda sahibi bu anda sonuçları görebilir. Tam körlük için çekilişin bir Cloud Function gibi sunucu tarafında yapılması gerekir.
-2. **Kurallar eşleşmenin bütünlüğünü tam denetlemez.** `assignments` kuralı veren ile alıcının farklı ve katılımcı olduğunu denetler, ama hariç tutma kurallarına uyulduğunu ya da herkesin tam bir kez seçildiğini sunucu tarafında kontrol etmez. Bu denetimler şu an istemcide yapılır (6. bölüm).
-3. **Depodaki `firestore.rules`, kodun bazı yazmalarını kapsamıyor.** Kod incelemesine göre şu işlemler bu dosyadaki kurallarla reddedilir:
-   - Çekilişteki `draws/{id}/private/seal` yazması: dosyada bu yol için bir `match` bloğu yok, dolayısıyla çekiliş işlemi tümden reddedilir.
-   - Kullanıcı adı değiştirme: kurallar atanmış kullanıcı adının değişmesine ve `usernames` belgesinin silinmesine izin vermiyor.
-   - Hesap silme: `users`, `trees` ve `usernames` için `delete: if false`.
-   - Mektup düzenleme ve silme: istemcide düzenleme ve silme fonksiyonları var (`updateLetterOnTreeBatch`, `deleteLetterFromTreeBatch`), ama `letterSecrets` ve `ornaments` için `update, delete: if false`.
-
-   Canlı Firebase projesinde daha güncel kurallar yayınlanmış olabilir. Bu belge, depodaki dosyayı esas alır.
-4. **Belge tarihleri:** `firebase-blueprint.json` ve `security_spec.md` mektup kilidini 2025 yılbaşı olarak yazar. Kodun ve kuralların kullandığı tarih 31 Aralık 2026, 20:00'dir (TSİ).
-5. **Kilit tarihi koda gömülüdür.** Sonraki yıllarda kullanmak için `treeLock.ts` ve `firestore.rules` içindeki tarih birlikte güncellenmelidir.
-6. **E-posta doğrulaması kapalıdır.** Doğrulanmamış adreslerle de hesap açılabilir.
+2. **Hariç tutma kuralları yalnızca istemcide denetlenir.** Mühür sayesinde sunucu "herkes tam bir kez verir ve alır", "kimse kendini çekmez" ve (açıksa) "karşılıklı eşleşme yok" koşullarını denetler. "A, B'yi çekmesin" türündeki hariç tutma kurallarına uyulup uyulmadığını ise sunucu kontrol etmez; bu denetim oda sahibinin tarayıcısında yapılır (6. bölüm).
+3. **Oda belgesi kimliğiyle okunabilir.** `draws/{drawId}` belgesini oda kimliğini bilen her üye okuyabilir; listeleme ise yalnızca odanın üyelerine açıktır. Oda kimlikleri rastgele ve tahmin edilmesi zor olduğu için pratikte risk düşüktür. Belgede eşleşme bilgisi yoktur.
+4. **`security_spec.md` bir tasarım taslağıdır.** Bazı alan adları güncel koddan farklıdır (`memberUids` yerine `participantIds` gibi). Ayrıca 4, 5 ve 6 numaralı senaryolar güncel kurallarda tam olarak uygulanmaz: profil oluşturulurken ağaç belgesinin aynı işlemde yazılması şart koşulmaz, `trees` ve `draws` belgelerine ek alan eklenmesi engellenmez ve oda oluştururken `createdAt` sunucu saatiyle karşılaştırılmaz.
+5. **Görünen ad değişikliği her yere yansımaz.** Ad değişince `users` ve `trees` güncellenir. Ancak `usernames` belgesindeki ad (kurallar bu belgenin güncellenmesine izin vermez) ve daha önce katılınan odalardaki katılımcı kayıtları eski adla kalır.
+6. **Kilit tarihi koda gömülüdür.** Sonraki yıllarda kullanmak için `treeLock.ts` ve `firestore.rules` içindeki iki tarih (açılma ve düzenleme sonu) birlikte güncellenmelidir.
+7. **E-posta doğrulaması kapalıdır.** Doğrulanmamış adreslerle de hesap açılabilir.

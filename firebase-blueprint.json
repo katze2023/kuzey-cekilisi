@@ -422,7 +422,7 @@
     },
     "TreeLetterSecret": {
       "title": "TreeLetterSecret",
-      "description": "Server time-locked secret letter payload readable strictly by the tree owner on or after 2026-12-31T20:00:00+03:00 (epoch 1767200400000 ms).",
+      "description": "Server time-locked secret letter payload readable strictly by the tree owner on or after 2026-12-31T20:00:00+03:00 (epoch 1798736400000 ms).",
       "type": "object",
       "properties": {
         "senderId": {

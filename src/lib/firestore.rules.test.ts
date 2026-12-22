@@ -64,7 +64,7 @@ test('Blind assignment rules enforce recipient-only read (giverId == request.aut
   assert.match(rulesContent, /request\.resource\.data\.receiverId in drawAfter\(drawId\)\.participantIds/);
 });
 
-test('Personal Tree Ornaments & Time-Locked LetterSecrets enforce 2-field ornament schema, visitor-only atomic batch, immutable letters, and 2026-12-31T20:00:00+03:00 request.time lock', () => {
+test('Personal Tree Ornaments & Time-Locked LetterSecrets enforce 2-field ornament schema, visitor-only atomic batch, sender edit window until 19:00, and 2026-12-31T20:00:00+03:00 request.time lock', () => {
   assert.match(rulesContent, /request\.resource\.data\.keys\(\)\.hasOnly\(\['style', 'createdAt'\]\)/);
   assert.match(rulesContent, /request\.auth\.uid != ownerUid/);
   assert.match(
@@ -83,12 +83,27 @@ test('Personal Tree Ornaments & Time-Locked LetterSecrets enforce 2-field orname
     rulesContent,
     /request\.auth\.uid == resource\.data\.senderId \|\|\s*\(request\.auth\.uid == ownerUid && isLetterUnlocked\(\)\)/,
   );
+  // Gönderen, mektubunu yalnızca düzenleme penceresinde (31 Aralık 2026 19:00 TSİ öncesi) değiştirebilir/silebilir
   assert.match(
     rulesContent,
-    /match \/ornaments\/\{letterId\}[\s\S]*?allow update, delete: if false;/,
+    /request\.time < \(timestamp\.date\(2026, 12, 31\) \+ duration\.time\(16, 0, 0, 0\)\)/,
   );
   assert.match(
     rulesContent,
-    /match \/letterSecrets\/\{letterId\}[\s\S]*?allow update, delete: if false;/,
+    /match \/ornaments\/\{letterId\}[\s\S]*?allow update: if isVerified\(\)\s*&& isLetterEditable\(\)/,
   );
+  assert.match(
+    rulesContent,
+    /match \/letterSecrets\/\{letterId\}[\s\S]*?allow update: if isVerified\(\)\s*&& request\.auth\.uid == resource\.data\.senderId\s*&& isLetterEditable\(\)/,
+  );
+  assert.match(
+    rulesContent,
+    /match \/letterSecrets\/\{letterId\}[\s\S]*?allow delete: if isVerified\(\)\s*&& request\.auth\.uid == resource\.data\.senderId\s*&& isLetterEditable\(\)/,
+  );
+});
+
+test('Draw seal rules: private/seal is unreadable and assignments must match the seal', () => {
+  assert.match(rulesContent, /match \/private\/\{docId\}[\s\S]*?allow read: if false;/);
+  assert.match(rulesContent, /existsAfter\(\/databases\/\$\(database\)\/documents\/draws\/\$\(drawId\)\/private\/seal\)/);
+  assert.match(rulesContent, /sealPairsAfter\(drawId\)\.get\(request\.resource\.data\.receiverId, ''\) == giverId/);
 });

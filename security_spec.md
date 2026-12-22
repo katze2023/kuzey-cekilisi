@@ -1,3 +1,5 @@
+> **Not:** Bu belge, uygulamanın ilk tasarım aşamasında yazılmış bir güvenlik taslağıdır. Bazı alan adları (ör. `memberUids`, `creatorUid`) güncel kodda farklıdır ve 4, 5, 6 numaralı senaryolar güncel kurallarda tam olarak uygulanmaz. Güncel ve geçerli kurallar `firestore.rules`, açıklaması ise `docs/CALISMA_MANTIGI.md` içindedir.
+
 # Phase 0: Payload-First Security TDD Specification (`security_spec.md`)
 
 ## 1. Data Invariants
@@ -18,7 +20,7 @@
    - Assignment documents can ONLY be read (`get`) by `request.auth.uid == giverUid` (not even the draw creator can read another user's assignment). `list`, `update`, and `delete` are unconditionally denied.
 5. **Time-Locked Personal Tree Letters (`/trees/{uid}/ornaments/{letterId}`, `/trees/{uid}/letterSecrets/{letterId}`)**:
    - `/trees/{uid}/ornaments/{letterId}` contains strictly `['style', 'createdAt']` (zero sender/message leakage) and must be created atomically alongside `/trees/{uid}/letterSecrets/{letterId}` by a visitor (`request.auth.uid != uid`).
-   - `/trees/{uid}/letterSecrets/{letterId}` is server time-locked: even the tree owner (`request.auth.uid == uid`) is denied `get` and `list` until `request.time >= timestamp.value(1767200400000)` (`2026-12-31T20:00:00+03:00`). Non-owners can never read `letterSecrets`.
+   - `/trees/{uid}/letterSecrets/{letterId}` is server time-locked: even the tree owner (`request.auth.uid == uid`) is denied `get` and `list` until `request.time >= timestamp.value(1798736400000)` (`2026-12-31T20:00:00+03:00`). Non-owners can never read `letterSecrets`.
 
 ## 2. The "Dirty Dozen" Payloads
 

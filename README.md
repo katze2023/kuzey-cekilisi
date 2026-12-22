@@ -30,7 +30,7 @@ Arkadaş grubu, sınıf ya da ofis için bir çekiliş odası açarsınız; herk
 - Katılımcıların isteğe bağlı **hediye ipucu** yazabilmesi
 - **Hariç tutma kuralları:** belirli iki kişinin birbirini çekmemesi (tek veya çift yönlü)
 - **Karşılıklı eşleşme engeli:** A, B'yi çektiyse B, A'yı çekemez
-- **Kör çekiliş:** oda sahibi dahil hiç kimse başkasının kimi çektiğini göremez; bu kural istemci tarafında değil, Firestore güvenlik kurallarında uygulanır
+- **Kör ve mühürlü çekiliş:** oda sahibi dahil hiç kimse başkasının kimi çektiğini okuyamaz; herkesin tam bir kez verip aldığı, Firestore güvenlik kurallarında bir "mühür" belgesiyle denetlenir
 - Çekilişten sonra oda kilitlenir, kurallar ve katılımcılar değiştirilemez
 
 ### Hediye İlhamı (yapay zekâ)
@@ -42,7 +42,7 @@ Arkadaş grubu, sınıf ya da ofis için bir çekiliş odası açarsınız; herk
 - Her kullanıcının `?tree=kullaniciadi` bağlantısıyla paylaşılabilen bir ağacı var
 - Ziyaretçiler ağaca süs ve mektup asar
 - Mektuplar **31 Aralık 2026, 20:00 (TSİ)** öncesinde ağaç sahibi tarafından bile okunamaz; kilit Firestore kurallarında sunucu saatiyle kontrol edilir
-- Gönderen kendi mektubunu her zaman görebilir, başka kimse göremez
+- Gönderen kendi mektubunu her zaman görebilir; 31 Aralık 2026, 19:00'a (TSİ) kadar düzenleyip silebilir
 
 ### Deneyim
 - 4 kış manzarası (Buzdan Şato, Noel Baba Atölyesi, Buz Pateni Meydanı, Şömine ve Çam Ağacı) ve katmanlı hareketli figürler

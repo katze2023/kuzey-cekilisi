@@ -6,8 +6,18 @@ service cloud.firestore {
     // YARDIMCI FONKSİYONLAR
     // =====================================================
 
+    // Üye: giriş yapmış ve ANONİM OLMAYAN kullanıcı (e-posta/şifre veya Google).
+    // Firebase'de Anonymous girişi açılsa bile anonim hesaplar hiçbir veriye erişemez.
     function isSignedIn() {
-      return request.auth != null;
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    // Şimdilik e-posta doğrulaması kapalı (tüm üyeler geçer).
+    // İleride açmak için sadece aşağıdaki satırı değiştir:
+    // return isSignedIn() && request.auth.token.get('email_verified', false) == true;
+    function isVerified() {
+      return isSignedIn();
     }
 
     // Tehlikeli HTML etiketlerini, javascript:/data: protokollerini ve inline event'leri engeller
@@ -38,16 +48,15 @@ service cloud.firestore {
         || (isStr(data[key], min, max) && !(data[key].matches('(?s).*[<>\\r\\n].*')));
     }
 
-    // Şimdilik e-posta doğrulaması kapalı (tüm giriş yapmış kullanıcılar geçer).
-    // İleride tekrar açmak için sadece aşağıdaki satırı değiştir:
-    // return request.auth != null && request.auth.token.get('email_verified', false) == true;
-    function isVerified() {
-      return request.auth != null;
-    }
-
     // MEKTUP KİLİDİ: 31 Aralık 2026 20:00 (TSİ) = 17:00 UTC ve sonrası
     function isLetterUnlocked() {
       return request.time >= (timestamp.date(2026, 12, 31) + duration.time(17, 0, 0, 0));
+    }
+
+    // MEKTUP DÜZENLEME PENCERESİ: kilit açılmasından 1 saat öncesine kadar
+    // 31 Aralık 2026 19:00 (TSİ) = 16:00 UTC
+    function isLetterEditable() {
+      return request.time < (timestamp.date(2026, 12, 31) + duration.time(16, 0, 0, 0));
     }
 
     // Belge bazlı alan sınırları
@@ -93,13 +102,20 @@ service cloud.firestore {
       return data.get('username', null) == null || ownsUsername(data.username);
     }
 
-    // Profil güncellenirken kullanıcı adı ya değişmemeli ya da ilk kez (geçerli rezervasyonla) atanmalı.
-    // Atanmış kullanıcı adı sonradan değiştirilemez veya silinemez.
-    function usernameUnchangedOrFirstClaim() {
+    // Profil güncellenirken kullanıcı adı:
+    //  - değişmez, ya da
+    //  - ilk kez atanır (geçerli rezervasyonla), ya da
+    //  - başka bir adla değiştirilir: yeni rezervasyon aynı batch'te oluşturulur VE eskisi aynı batch'te silinir.
+    // Kullanıcı adı boşaltılamaz (null/silme yok).
+    function usernameUnchangedOrValidChange() {
       let before = resource.data.get('username', null);
       let after = request.resource.data.get('username', null);
       return after == before
-        || (before == null && ownsUsername(after));
+        || (before == null && ownsUsername(after))
+        || (before != null
+            && after != null
+            && ownsUsername(after)
+            && !existsAfter(/databases/$(database)/documents/usernames/$(before)));
     }
 
     function isDrawMember(drawData) {
@@ -119,6 +135,11 @@ service cloud.firestore {
 
     function drawAfter(drawId) {
       return getAfter(/databases/$(database)/documents/draws/$(drawId)).data;
+    }
+
+    // Çekiliş mührü: { alıcıUid: vericiUid } eşlemesi (aynı işlemde yazılmış hâli)
+    function sealPairsAfter(drawId) {
+      return getAfter(/databases/$(database)/documents/draws/$(drawId)/private/seal).data.pairs;
     }
 
     // Kullanıcı yalnızca KENDİSİNİ katılımcı listesine ekliyor ya da listeden çıkarıyor (maks. 50 kişi)
@@ -163,7 +184,16 @@ service cloud.firestore {
         && (!('createdAt' in request.resource.data) || request.resource.data.createdAt == request.time)
         && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
         && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('username', null) == usernameLower;
-      allow update, delete: if false;
+      allow update: if false;
+
+      // Rezervasyonu yalnızca sahibi serbest bırakabilir; ancak profili hâlâ bu adı gösteriyorsa bırakamaz.
+      // (Hesap silinirken users belgesi aynı batch'te silinir; ad değişirken users yeni ada işaret eder.)
+      allow delete: if isSignedIn()
+        && resource.data.uid == request.auth.uid
+        && (
+          !existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+          || getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('username', null) != usernameLower
+        );
     }
 
     // =====================================================
@@ -179,8 +209,9 @@ service cloud.firestore {
       allow update: if isVerified()
         && request.auth.uid == uid
         && validUserFields(request.resource.data)
-        && usernameUnchangedOrFirstClaim();
-      allow delete: if false;
+        && usernameUnchangedOrValidChange();
+      // Hesap kapatma: kullanıcı kendi profilini silebilir.
+      allow delete: if isSignedIn() && request.auth.uid == uid;
     }
 
     // =====================================================
@@ -229,11 +260,20 @@ service cloud.firestore {
         && validDrawFields(request.resource.data)
         && request.resource.data.participantIds == [request.auth.uid];
 
+      // Çekiliş yapılırken (status -> 'drawn') en az 2 katılımcı olmalı ve
+      // aynı işlemde geçerli bir mühür (private/seal) yazılmış olmalı.
       allow update: if isVerified()
         && resource.data.status == 'open'
         && (
           isValidCreatorUpdate() ||
           isSelfJoiningOrLeaving()
+        )
+        && (
+          request.resource.data.status != 'drawn'
+          || (
+            request.resource.data.participantIds.size() >= 2
+            && existsAfter(/databases/$(database)/documents/draws/$(drawId)/private/seal)
+          )
         );
 
       allow delete: if isVerified()
@@ -263,6 +303,25 @@ service cloud.firestore {
           );
       }
 
+      // ÇEKİLİŞ MÜHRÜ: pairs = { alıcıUid: vericiUid }. Kimse okuyamaz; yalnızca kurallar kullanır.
+      // Harita anahtarları benzersiz olduğu için her alıcı tam olarak bir vericiye bağlanır.
+      // Anahtarlar ve değerler odadaki katılımcıların birebir aynısı olmalı (her kişi bir kez verir, bir kez alır).
+      match /private/{docId} {
+        allow read: if false;
+        allow create: if isVerified()
+          && docId == 'seal'
+          && drawBefore(drawId).creatorId == request.auth.uid
+          && drawBefore(drawId).status == 'open'
+          && drawAfter(drawId).status == 'drawn'
+          && request.resource.data.keys().hasOnly(['pairs'])
+          && request.resource.data.pairs is map
+          && request.resource.data.pairs.size() == drawAfter(drawId).participantIds.size()
+          && request.resource.data.pairs.keys().hasOnly(drawAfter(drawId).participantIds)
+          && request.resource.data.pairs.values().hasOnly(drawAfter(drawId).participantIds)
+          && request.resource.data.pairs.values().toSet().size() == drawAfter(drawId).participantIds.size();
+        allow update, delete: if false;
+      }
+
       // KÖR ÇEKİLİŞ KİLİDİ
       match /assignments/{giverId} {
         allow get: if isVerified() && request.auth.uid == giverId;
@@ -279,7 +338,14 @@ service cloud.firestore {
           && isOptStr(request.resource.data, 'receiverUsername', 0, 20)
           && isOptStr(request.resource.data, 'receiverClue', 0, 300)
           && giverId in drawAfter(drawId).participantIds
-          && request.resource.data.receiverId in drawAfter(drawId).participantIds;
+          && request.resource.data.receiverId in drawAfter(drawId).participantIds
+          // Mühürle birebir eşleşme: bu alıcı yalnızca bu vericiye ait olabilir (aynı kişi iki kez çıkamaz)
+          && sealPairsAfter(drawId).get(request.resource.data.receiverId, '') == giverId
+          // Karşılıklı eşleşme yasağı açıksa: alıcı, bu vericiye hediye veren kişi olamaz
+          && (
+            drawAfter(drawId).get('noMutual', false) != true
+            || sealPairsAfter(drawId).get(giverId, '') != request.resource.data.receiverId
+          );
 
         allow update, delete: if false;
       }
@@ -297,11 +363,13 @@ service cloud.firestore {
       allow update: if isVerified()
         && request.auth.uid == ownerUid
         && validTreeFields(request.resource.data);
-      allow delete: if false;
+      // Hesap kapatma: ağaç sahibi kendi ağacını silebilir.
+      allow delete: if isSignedIn() && request.auth.uid == ownerUid;
 
       // Süs (anonim): sahibi mektubu göremez, sadece süsü görür.
       match /ornaments/{letterId} {
         allow read: if isVerified();
+
         allow create: if isVerified()
           && request.auth.uid != ownerUid
           && request.resource.data.keys().hasAll(['style', 'createdAt'])
@@ -310,7 +378,22 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time
           && existsAfter(/databases/$(database)/documents/trees/$(ownerUid)/letterSecrets/$(letterId))
           && getAfter(/databases/$(database)/documents/trees/$(ownerUid)/letterSecrets/$(letterId)).data.senderId == request.auth.uid;
-        allow update, delete: if false;
+
+        // Gönderen, düzenleme penceresinde yalnızca süs stilini değiştirebilir.
+        // letterSecrets'taki stil de aynı batch'te güncellenmiş olmalı.
+        allow update: if isVerified()
+          && isLetterEditable()
+          && get(/databases/$(database)/documents/trees/$(ownerUid)/letterSecrets/$(letterId)).data.senderId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['style'])
+          && isStr(request.resource.data.style, 1, 40)
+          && getAfter(/databases/$(database)/documents/trees/$(ownerUid)/letterSecrets/$(letterId)).data.get('style', request.resource.data.style) == request.resource.data.style;
+
+        // Gönderen, düzenleme penceresinde süsü silebilir.
+        // Mektup (letterSecrets) da aynı batch'te silinmiş olmalı.
+        allow delete: if isVerified()
+          && isLetterEditable()
+          && get(/databases/$(database)/documents/trees/$(ownerUid)/letterSecrets/$(letterId)).data.senderId == request.auth.uid
+          && !existsAfter(/databases/$(database)/documents/trees/$(ownerUid)/letterSecrets/$(letterId));
       }
 
       match /letterSecrets/{letterId} {
@@ -331,7 +414,29 @@ service cloud.firestore {
           (request.auth.uid == ownerUid && isLetterUnlocked())
         );
 
-        allow update, delete: if false;
+        // Gönderen, düzenleme penceresinde yalnızca mesajı, stili ve updatedAt'i değiştirebilir.
+        // Stil değişiyorsa süsteki stil de aynı batch'te güncellenmiş olmalı.
+        allow update: if isVerified()
+          && request.auth.uid == resource.data.senderId
+          && isLetterEditable()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['message', 'style', 'updatedAt'])
+          && isStr(request.resource.data.message, 1, 1000)
+          && isOptStr(request.resource.data, 'style', 1, 40)
+          && (
+            !(request.resource.data.diff(resource.data).affectedKeys().hasAny(['updatedAt']))
+            || request.resource.data.updatedAt == request.time
+          )
+          && (
+            request.resource.data.get('style', null) == null
+            || getAfter(/databases/$(database)/documents/trees/$(ownerUid)/ornaments/$(letterId)).data.style == request.resource.data.style
+          );
+
+        // Gönderen, düzenleme penceresinde mektubu silebilir.
+        // Süs (ornaments) da aynı batch'te silinmiş olmalı.
+        allow delete: if isVerified()
+          && request.auth.uid == resource.data.senderId
+          && isLetterEditable()
+          && !existsAfter(/databases/$(database)/documents/trees/$(ownerUid)/ornaments/$(letterId));
       }
     }
   }
