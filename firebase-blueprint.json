@@ -1,0 +1,522 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account record created upon registration.",
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "description": "Unique lowercase username.",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^[a-z0-9._-]{3,20}$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Human-readable display name.",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "User email address (owner-isolated PII).",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of account creation."
+        }
+      },
+      "required": ["username", "displayName", "email", "createdAt"]
+    },
+    "UsernameLookup": {
+      "title": "UsernameLookup",
+      "description": "Point-lookup directory mapping lowercase username to uid and displayName (never stores email).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this username.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "description": "Lowercase username matching document ID.",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^[a-z0-9._-]{3,20}$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name of the user.",
+          "minLength": 0,
+          "maxLength": 50
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of username reservation."
+        }
+      },
+      "required": ["uid"]
+    },
+    "PersonalTree": {
+      "title": "PersonalTree",
+      "description": "Public personal Christmas tree metadata for a registered user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the tree owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUsername": {
+          "type": "string",
+          "description": "Lowercase username of the tree owner.",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^[a-z0-9._-]{3,20}$"
+        },
+        "ownerDisplayName": {
+          "type": "string",
+          "description": "Display name of the tree owner.",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "greeting": {
+          "type": "string",
+          "description": "Welcome message displayed at the top of the owner's Christmas tree.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "snowDensity": {
+          "type": "string",
+          "description": "Owner-configured background snowfall density for the tree view.",
+          "enum": ["off", "normal", "intense"]
+        },
+        "musicVolume": {
+          "type": "number",
+          "description": "Owner-configured default music box volume (0.0 to 1.0)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the tree was initialized."
+        }
+      },
+      "required": ["ownerId", "ownerUsername", "ownerDisplayName", "greeting", "createdAt"]
+    },
+    "DrawInvite": {
+      "title": "DrawInvite",
+      "description": "Point-lookup document mapping a 6-character uppercase invite code to its draw room ID.",
+      "type": "object",
+      "properties": {
+        "drawId": {
+          "type": "string",
+          "description": "Target draw room document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "inviteCode": {
+          "type": "string",
+          "description": "6-character alphanumeric invite code.",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Draw room title.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "creatorId": {
+          "type": "string",
+          "description": "UID of the room creator.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of invite creation."
+        }
+      },
+      "required": ["drawId", "inviteCode", "title", "creatorId", "createdAt"]
+    },
+    "DrawRoom": {
+      "title": "DrawRoom",
+      "description": "Secret Santa draw room document coordinating lobby state, rules, and blind draw status.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Event title of the Secret Santa draw.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "budget": {
+          "type": "string",
+          "description": "Suggested gift budget string (e.g., 500 TL).",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "deliveryDate": {
+          "type": "string",
+          "description": "Target gift delivery date.",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "inviteCode": {
+          "type": "string",
+          "description": "6-character alphanumeric invite code.",
+          "minLength": 4,
+          "maxLength": 20,
+          "pattern": "^[A-Za-z0-9_-]{4,20}$"
+        },
+        "creatorId": {
+          "type": "string",
+          "description": "UID of the user who created the draw room.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "creatorUsername": {
+          "type": "string",
+          "description": "Lowercase username of the creator.",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^[a-z0-9._-]{3,20}$"
+        },
+        "creatorName": {
+          "type": "string",
+          "description": "Display name of the creator.",
+          "minLength": 0,
+          "maxLength": 50
+        },
+        "status": {
+          "type": "string",
+          "description": "Lifecycle status of the draw room.",
+          "enum": ["open", "drawn"],
+          "minLength": 4,
+          "maxLength": 10
+        },
+        "noMutual": {
+          "type": "boolean",
+          "description": "Whether 2-cycles (A <-> B) are prohibited."
+        },
+        "participantIds": {
+          "type": "array",
+          "description": "Bounded list of UIDs actively participating in the gift exchange (max 50)."
+        },
+        "exclusions": {
+          "type": "array",
+          "description": "Bounded list of exclusion rules encoded as 'uidA->uidB' or 'uidA<->uidB' (max 100)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of room creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last room update."
+        }
+      },
+      "required": [
+        "title",
+        "budget",
+        "deliveryDate",
+        "inviteCode",
+        "creatorId",
+        "creatorUsername",
+        "creatorName",
+        "status",
+        "noMutual",
+        "participantIds",
+        "exclusions",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DrawParticipant": {
+      "title": "DrawParticipant",
+      "description": "Individual participant record within a draw room subcollection.",
+      "type": "object",
+      "properties": {
+        "drawId": {
+          "type": "string",
+          "description": "Parent draw room ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "description": "Participant user UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "description": "Participant lowercase username.",
+          "minLength": 0,
+          "maxLength": 20,
+          "pattern": "^[a-z0-9._-]{3,20}$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Participant display name.",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "clue": {
+          "type": "string",
+          "description": "Optional gift hint provided by the participant.",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when participant joined."
+        }
+      },
+      "required": ["drawId", "uid", "username", "displayName", "clue", "joinedAt"]
+    },
+    "DrawAssignment": {
+      "title": "DrawAssignment",
+      "description": "Blind Secret Santa assignment readable strictly by the giver (giverUid == request.auth.uid).",
+      "type": "object",
+      "properties": {
+        "drawId": {
+          "type": "string",
+          "description": "Parent draw room ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "giverUid": {
+          "type": "string",
+          "description": "UID of the gift giver (document ID).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "giverUsername": {
+          "type": "string",
+          "description": "Lowercase username of the gift giver.",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^[a-z0-9._-]{3,20}$"
+        },
+        "giverDisplayName": {
+          "type": "string",
+          "description": "Display name of the gift giver.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "receiverUid": {
+          "type": "string",
+          "description": "UID of the assigned gift receiver.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "receiverUsername": {
+          "type": "string",
+          "description": "Lowercase username of the assigned gift receiver.",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^[a-z0-9._-]{3,20}$"
+        },
+        "receiverDisplayName": {
+          "type": "string",
+          "description": "Display name of the assigned gift receiver.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "receiverClue": {
+          "type": "string",
+          "description": "Optional gift hint of the receiver.",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "eventTitle": {
+          "type": "string",
+          "description": "Event title snapshot.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "budget": {
+          "type": "string",
+          "description": "Gift budget snapshot.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "deliveryDate": {
+          "type": "string",
+          "description": "Delivery date snapshot.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the blind draw batch was committed."
+        }
+      },
+      "required": [
+        "drawId",
+        "giverUid",
+        "giverUsername",
+        "giverDisplayName",
+        "receiverUid",
+        "receiverUsername",
+        "receiverDisplayName",
+        "receiverClue",
+        "eventTitle",
+        "budget",
+        "deliveryDate",
+        "createdAt"
+      ]
+    },
+    "TreeOrnament": {
+      "title": "TreeOrnament",
+      "description": "Public ornament metadata hung on a user's personal Christmas tree containing strictly style and createdAt (no sender or message PII).",
+      "type": "object",
+      "properties": {
+        "style": {
+          "type": "string",
+          "description": "Visual SVG letter ornament style identifier.",
+          "enum": [
+            "wax-envelope",
+            "frost-scroll",
+            "star-postcard",
+            "snowflake-locket",
+            "pine-tag",
+            "candle-letter"
+          ],
+          "minLength": 7,
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the ornament was hung on the tree."
+        }
+      },
+      "required": ["style", "createdAt"]
+    },
+    "TreeLetterSecret": {
+      "title": "TreeLetterSecret",
+      "description": "Server time-locked secret letter payload readable strictly by the tree owner on or after 2026-12-31T20:00:00+03:00 (epoch 1767200400000 ms).",
+      "type": "object",
+      "properties": {
+        "senderId": {
+          "type": "string",
+          "description": "UID of the visitor who wrote the letter.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderDisplayName": {
+          "type": "string",
+          "description": "Display name of the sender.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "senderUsername": {
+          "type": "string",
+          "description": "Lowercase username of the sender.",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^[a-z0-9._-]{3,20}$"
+        },
+        "message": {
+          "type": "string",
+          "description": "Holiday letter message body (max 1000 chars).",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "style": {
+          "type": "string",
+          "description": "Visual SVG letter ornament style identifier matching the companion ornament.",
+          "enum": [
+            "wax-envelope",
+            "frost-scroll",
+            "star-postcard",
+            "snowflake-locket",
+            "pine-tag",
+            "candle-letter"
+          ],
+          "minLength": 7,
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the letter was written."
+        }
+      },
+      "required": [
+        "senderId",
+        "senderDisplayName",
+        "senderUsername",
+        "message",
+        "style",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": "UserProfile",
+      "description": "Owner-private user account profile documents."
+    },
+    "/usernames/{usernameLower}": {
+      "schema": "UsernameLookup",
+      "description": "Unique lowercase username lookup records for login and availability verification."
+    },
+    "/trees/{uid}": {
+      "schema": "PersonalTree",
+      "description": "Personal Christmas tree header documents indexed by owner UID."
+    },
+    "/trees/{uid}/ornaments/{letterId}": {
+      "schema": "TreeOrnament",
+      "description": "Public ornament metadata hung on the tree containing strictly style and createdAt."
+    },
+    "/trees/{uid}/letterSecrets/{letterId}": {
+      "schema": "TreeLetterSecret",
+      "description": "Time-locked secret letter content readable only by the tree owner after 2026-12-31T20:00:00+03:00."
+    },
+    "/drawInvites/{inviteCode}": {
+      "schema": "DrawInvite",
+      "description": "Point-lookup directory mapping 6-character invite codes to draw room IDs."
+    },
+    "/draws/{drawId}": {
+      "schema": "DrawRoom",
+      "description": "Secret Santa draw rooms."
+    },
+    "/draws/{drawId}/participants/{participantUid}": {
+      "schema": "DrawParticipant",
+      "description": "Participants enrolled in a specific Secret Santa draw room."
+    },
+    "/draws/{drawId}/assignments/{giverUid}": {
+      "schema": "DrawAssignment",
+      "description": "Blind Secret Santa gift assignments isolated per giver UID."
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "Kuzey Çekilişi — Yılbaşı Çekilişi",
+  "description": "Kör yılbaşı çekilişi, kişisel yılbaşı ağacı ve zaman kilitli mektup deneyimi sunan Kış Kar Küresi Secret Santa uygulaması.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

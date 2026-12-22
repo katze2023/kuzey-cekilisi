@@ -1,0 +1,22 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+
+# Ortam değişkenleri ve gizli anahtarlar
+.env*
+!.env.example
+
+# Firebase / Google AI Studio'ya özgü yerel dosyalar (gerçek proje ayarları içerir)
+firebase-applet-config.json
+.aistudio/
+.firebase/
+.firebaserc
+firebase-debug.log*
+firestore-debug.log*
+
+# Hizmet hesabı anahtarları
+*serviceAccount*.json
+*-firebase-adminsdk-*.json

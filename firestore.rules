@@ -1,0 +1,338 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =====================================================
+    // YARDIMCI FONKSİYONLAR
+    // =====================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Tehlikeli HTML etiketlerini, javascript:/data: protokollerini ve inline event'leri engeller
+    // (Mektuplarda <3 gibi masum ifadelere izin verir)
+    function isSafePlainText(val) {
+      return !(val.matches('(?is).*<\\s*/?\\s*(script|iframe|object|embed|svg|style|link|meta|form|img)[\\s/>].*'))
+        && !(val.matches('(?is).*(javascript|vbscript|data)\\s*:.*'))
+        && !(val.matches('(?is).*\\bon(error|load|click|mouseover|focus|blur|input|submit|keydown|keyup)\\s*=.*'));
+    }
+
+    // Metin tip, uzunluk ve düz-metin güvenlik doğrulaması
+    function isStr(val, min, max) {
+      return val is string
+        && val.size() >= min
+        && val.size() <= max
+        && isSafePlainText(val);
+    }
+
+    // Opsiyonel metin alanı (alan yoksa veya null ise geçer)
+    function isOptStr(data, key, min, max) {
+      return !(key in data) || data[key] == null || isStr(data[key], min, max);
+    }
+
+    // Tek satırlık başlık/ad alanlarında < > ve satır sonu karakterlerini tamamen yasaklar
+    function isSafeSingleLine(data, key, min, max) {
+      return !(key in data)
+        || data[key] == null
+        || (isStr(data[key], min, max) && !(data[key].matches('(?s).*[<>\\r\\n].*')));
+    }
+
+    // Şimdilik e-posta doğrulaması kapalı (tüm giriş yapmış kullanıcılar geçer).
+    // İleride tekrar açmak için sadece aşağıdaki satırı değiştir:
+    // return request.auth != null && request.auth.token.get('email_verified', false) == true;
+    function isVerified() {
+      return request.auth != null;
+    }
+
+    // MEKTUP KİLİDİ: 31 Aralık 2026 20:00 (TSİ) = 17:00 UTC ve sonrası
+    function isLetterUnlocked() {
+      return request.time >= (timestamp.date(2026, 12, 31) + duration.time(17, 0, 0, 0));
+    }
+
+    // Belge bazlı alan sınırları
+    function validUserFields(data) {
+      return isSafeSingleLine(data, 'displayName', 1, 50)
+        && isSafeSingleLine(data, 'username', 3, 20)
+        && isSafeSingleLine(data, 'email', 0, 120);
+    }
+
+    function validDrawFields(data) {
+      return isSafeSingleLine(data, 'title', 1, 80)
+        && isSafeSingleLine(data, 'budget', 0, 40)
+        && isSafeSingleLine(data, 'deliveryDate', 0, 40)
+        && isSafeSingleLine(data, 'creatorName', 0, 50)
+        && isSafeSingleLine(data, 'inviteCode', 4, 20)
+        && data.participantIds is list
+        && data.participantIds.size() <= 50
+        && (!('exclusions' in data) || (data.exclusions is list && data.exclusions.size() <= 100));
+    }
+
+    function validParticipantFields(data) {
+      return isSafeSingleLine(data, 'displayName', 1, 50)
+        && isSafeSingleLine(data, 'username', 0, 20)
+        && isOptStr(data, 'clue', 0, 300);
+    }
+
+    function validTreeFields(data) {
+      return isSafeSingleLine(data, 'ownerDisplayName', 0, 50)
+        && isSafeSingleLine(data, 'ownerUsername', 0, 20)
+        && isOptStr(data, 'greeting', 0, 200);
+    }
+
+    // Kullanıcı adı rezervasyonu bu kullanıcıya ait mi? (usernames belgesi aynı batch'te veya önceden yazılmış olmalı)
+    function ownsUsername(name) {
+      return name is string
+        && name.matches('^[a-z0-9._-]{3,20}$')
+        && existsAfter(/databases/$(database)/documents/usernames/$(name))
+        && getAfter(/databases/$(database)/documents/usernames/$(name)).data.uid == request.auth.uid;
+    }
+
+    // Profil oluşturulurken kullanıcı adı varsa geçerli bir rezervasyona bağlı olmalı
+    function usernameOkOnCreate(data) {
+      return data.get('username', null) == null || ownsUsername(data.username);
+    }
+
+    // Profil güncellenirken kullanıcı adı ya değişmemeli ya da ilk kez (geçerli rezervasyonla) atanmalı.
+    // Atanmış kullanıcı adı sonradan değiştirilemez veya silinemez.
+    function usernameUnchangedOrFirstClaim() {
+      let before = resource.data.get('username', null);
+      let after = request.resource.data.get('username', null);
+      return after == before
+        || (before == null && ownsUsername(after));
+    }
+
+    function isDrawMember(drawData) {
+      return isVerified() && (
+        drawData.creatorId == request.auth.uid ||
+        request.auth.uid in drawData.participantIds
+      );
+    }
+
+    function drawExists(drawId) {
+      return exists(/databases/$(database)/documents/draws/$(drawId));
+    }
+
+    function drawBefore(drawId) {
+      return get(/databases/$(database)/documents/draws/$(drawId)).data;
+    }
+
+    function drawAfter(drawId) {
+      return getAfter(/databases/$(database)/documents/draws/$(drawId)).data;
+    }
+
+    // Kullanıcı yalnızca KENDİSİNİ katılımcı listesine ekliyor ya da listeden çıkarıyor (maks. 50 kişi)
+    function isSelfJoiningOrLeaving() {
+      let oldList = resource.data.participantIds;
+      let newList = request.resource.data.participantIds;
+      let uid = request.auth.uid;
+      return newList is list
+        && newList.size() <= 50
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participantIds', 'updatedAt'])
+        && (
+          (newList.hasAll(oldList) && newList.size() == oldList.size() + 1 && uid in newList && !(uid in oldList)) ||
+          (oldList.hasAll(newList) && oldList.size() == newList.size() + 1 && !(uid in newList) && uid in oldList)
+        );
+    }
+
+    // Oda sahibinin güncellemesi: sahiplik devredilemez, status yalnızca open/drawn olabilir,
+    // listeye kendisi dışında kimse eklenemez (çıkarma serbest)
+    function isValidCreatorUpdate() {
+      let before = resource.data;
+      let after = request.resource.data;
+      return before.creatorId == request.auth.uid
+        && after.creatorId == before.creatorId
+        && after.status in ['open', 'drawn']
+        && validDrawFields(after)
+        && after.participantIds.hasOnly(before.participantIds.concat([request.auth.uid]));
+    }
+
+    // =====================================================
+    // 1. KULLANICI ADLAŞTIRMA
+    // =====================================================
+    match /usernames/{usernameLower} {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create: if isSignedIn()
+        && usernameLower.matches('^[a-z0-9._-]{3,20}$')
+        && request.resource.data.keys().hasAll(['uid'])
+        && request.resource.data.keys().hasOnly(['uid', 'username', 'displayName', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && (!('username' in request.resource.data) || request.resource.data.username == usernameLower)
+        && isSafeSingleLine(request.resource.data, 'displayName', 0, 50)
+        && (!('createdAt' in request.resource.data) || request.resource.data.createdAt == request.time)
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('username', null) == usernameLower;
+      allow update, delete: if false;
+    }
+
+    // =====================================================
+    // 2. KULLANICI PROFİLLERİ (yalnızca sahibi okuyabilir)
+    // =====================================================
+    match /users/{uid} {
+      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow list: if false;
+      allow create: if isSignedIn()
+        && request.auth.uid == uid
+        && validUserFields(request.resource.data)
+        && usernameOkOnCreate(request.resource.data);
+      allow update: if isVerified()
+        && request.auth.uid == uid
+        && validUserFields(request.resource.data)
+        && usernameUnchangedOrFirstClaim();
+      allow delete: if false;
+    }
+
+    // =====================================================
+    // 3. DAVET KODLARI (inviteCodes ve drawInvites birlikte desteklenir)
+    // =====================================================
+    match /inviteCodes/{code} {
+      allow get: if isVerified();
+      allow list: if false;
+      allow create: if isVerified()
+        && code.matches('^[A-Za-z0-9_-]{4,20}$')
+        && isStr(request.resource.data.drawId, 1, 128)
+        && isOptStr(request.resource.data, 'title', 0, 80)
+        && drawAfter(request.resource.data.drawId).creatorId == request.auth.uid;
+      allow update: if false;
+      allow delete: if isVerified() && (
+        resource.data.get('creatorId', '') == request.auth.uid ||
+        (drawExists(resource.data.drawId) && drawBefore(resource.data.drawId).creatorId == request.auth.uid)
+      );
+    }
+
+    match /drawInvites/{code} {
+      allow get: if isVerified();
+      allow list: if false;
+      allow create: if isVerified()
+        && code.matches('^[A-Za-z0-9_-]{4,20}$')
+        && isStr(request.resource.data.drawId, 1, 128)
+        && isOptStr(request.resource.data, 'title', 0, 80)
+        && drawAfter(request.resource.data.drawId).creatorId == request.auth.uid;
+      allow update: if false;
+      allow delete: if isVerified() && (
+        resource.data.get('creatorId', '') == request.auth.uid ||
+        (drawExists(resource.data.drawId) && drawBefore(resource.data.drawId).creatorId == request.auth.uid)
+      );
+    }
+
+    // =====================================================
+    // 4. YILBAŞI ÇEKİLİŞ ODALARI
+    // =====================================================
+    match /draws/{drawId} {
+      allow get: if isVerified();
+      allow list: if isDrawMember(resource.data);
+
+      allow create: if isVerified()
+        && request.resource.data.creatorId == request.auth.uid
+        && request.resource.data.status == 'open'
+        && validDrawFields(request.resource.data)
+        && request.resource.data.participantIds == [request.auth.uid];
+
+      allow update: if isVerified()
+        && resource.data.status == 'open'
+        && (
+          isValidCreatorUpdate() ||
+          isSelfJoiningOrLeaving()
+        );
+
+      allow delete: if isVerified()
+        && resource.data.creatorId == request.auth.uid
+        && resource.data.status == 'open';
+
+      match /participants/{userId} {
+        allow read: if isDrawMember(drawBefore(drawId));
+
+        allow create: if isVerified()
+          && request.auth.uid == userId
+          && validParticipantFields(request.resource.data)
+          && drawAfter(drawId).status == 'open'
+          && request.auth.uid in drawAfter(drawId).participantIds;
+
+        allow update: if isVerified()
+          && request.auth.uid == userId
+          && validParticipantFields(request.resource.data)
+          && drawBefore(drawId).status == 'open'
+          && request.auth.uid in drawBefore(drawId).participantIds;
+
+        allow delete: if isVerified()
+          && drawBefore(drawId).status == 'open'
+          && (
+            request.auth.uid == userId ||
+            drawBefore(drawId).creatorId == request.auth.uid
+          );
+      }
+
+      // KÖR ÇEKİLİŞ KİLİDİ
+      match /assignments/{giverId} {
+        allow get: if isVerified() && request.auth.uid == giverId;
+        allow list: if false;
+
+        allow create: if isVerified()
+          && drawBefore(drawId).creatorId == request.auth.uid
+          && drawBefore(drawId).status == 'open'
+          && drawAfter(drawId).status == 'drawn'
+          && request.resource.data.giverId == giverId
+          && isStr(request.resource.data.receiverId, 1, 128)
+          && request.resource.data.receiverId != giverId
+          && isOptStr(request.resource.data, 'receiverDisplayName', 0, 50)
+          && isOptStr(request.resource.data, 'receiverUsername', 0, 20)
+          && isOptStr(request.resource.data, 'receiverClue', 0, 300)
+          && giverId in drawAfter(drawId).participantIds
+          && request.resource.data.receiverId in drawAfter(drawId).participantIds;
+
+        allow update, delete: if false;
+      }
+    }
+
+    // =====================================================
+    // 5. KİŞİSEL YILBAŞI AĞAÇLARI VE ZAMAN KİLİTLİ MEKTUPLAR
+    // =====================================================
+    match /trees/{ownerUid} {
+      allow get: if isVerified() || (isSignedIn() && request.auth.uid == ownerUid);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && request.auth.uid == ownerUid
+        && validTreeFields(request.resource.data);
+      allow update: if isVerified()
+        && request.auth.uid == ownerUid
+        && validTreeFields(request.resource.data);
+      allow delete: if false;
+
+      // Süs (anonim): sahibi mektubu göremez, sadece süsü görür.
+      match /ornaments/{letterId} {
+        allow read: if isVerified();
+        allow create: if isVerified()
+          && request.auth.uid != ownerUid
+          && request.resource.data.keys().hasAll(['style', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['style', 'createdAt'])
+          && isStr(request.resource.data.style, 1, 40)
+          && request.resource.data.createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/trees/$(ownerUid)/letterSecrets/$(letterId))
+          && getAfter(/databases/$(database)/documents/trees/$(ownerUid)/letterSecrets/$(letterId)).data.senderId == request.auth.uid;
+        allow update, delete: if false;
+      }
+
+      match /letterSecrets/{letterId} {
+        allow create: if isVerified()
+          && request.auth.uid != ownerUid
+          && request.resource.data.keys().hasAll(['senderId', 'message'])
+          && request.resource.data.keys().hasOnly(['senderId', 'senderDisplayName', 'senderUsername', 'message', 'style', 'createdAt'])
+          && request.resource.data.senderId == request.auth.uid
+          && isStr(request.resource.data.message, 1, 1000)
+          && isOptStr(request.resource.data, 'senderDisplayName', 0, 50)
+          && isOptStr(request.resource.data, 'senderUsername', 0, 20)
+          && isOptStr(request.resource.data, 'style', 1, 40)
+          && (!('createdAt' in request.resource.data) || request.resource.data.createdAt == request.time)
+          && existsAfter(/databases/$(database)/documents/trees/$(ownerUid)/ornaments/$(letterId));
+
+        allow read: if isVerified() && (
+          request.auth.uid == resource.data.senderId ||
+          (request.auth.uid == ownerUid && isLetterUnlocked())
+        );
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}
