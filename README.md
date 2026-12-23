@@ -157,6 +157,8 @@ Bir sorgu için Firestore bileşik dizin isterse, tarayıcı konsolundaki bağla
 ---
 
 ## 🔐 Güvenlik notları
+- Uygulamayı kullanıcılara açmadan önce yapılacaklar için **[docs/YAYIN_KONTROL_LISTESI.md](docs/YAYIN_KONTROL_LISTESI.md)** dosyasına bakın.
+- Hediye İlhamı uç noktası IP başına ve toplamda istek sınırıyla korunur (`GIFT_IDEAS_MAX_PER_IP`, `GIFT_IDEAS_MAX_PER_HOUR`).
 - Gerçek anahtarlar ve proje ayarları yalnızca `.env.local` dosyasında durur; kaynak kodda varsayılan bir proje yapılandırması yoktur.
 - Firebase web API anahtarı tarayıcıya gittiği için tam anlamıyla gizli değildir; asıl korumayı `firestore.rules` sağlar. Yine de Google Cloud Console'da anahtarı kendi alan adınızla sınırlamanız önerilir.
 - Kullanıcı girdileri hem arayüzde hem sunucuda temizlenir; HTML veya betik içeren metinler reddedilir, hiçbir yerde `innerHTML` kullanılmaz.

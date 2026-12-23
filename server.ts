@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import express, { type Request, type Response } from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -82,13 +82,96 @@ function parseIdeasJson(rawText: string): GiftIdeaItem[] {
   return valid;
 }
 
+// ---------------------------------------------------------------------------
+// /api/gift-ideas kötüye kullanım koruması
+// Gemini çağrıları ücretli/kotalı olduğu için uç nokta hem IP başına hem de
+// toplamda sınırlandırılır. Sayaçlar bellektedir (tek sunucu örneği için).
+// Sınırlar ortam değişkenleriyle ayarlanabilir.
+// ---------------------------------------------------------------------------
+const GIFT_IP_WINDOW_MS = 10 * 60 * 1000;
+const GIFT_MAX_PER_IP = Number(process.env.GIFT_IDEAS_MAX_PER_IP) || 10;
+const GIFT_GLOBAL_WINDOW_MS = 60 * 60 * 1000;
+const GIFT_MAX_GLOBAL = Number(process.env.GIFT_IDEAS_MAX_PER_HOUR) || 300;
+const giftHitsByIp = new Map<string, number[]>();
+let giftGlobalHits: number[] = [];
+
+type GiftRateResult = 'ok' | 'ip' | 'global';
+
+function takeGiftIdeasSlot(ip: string, now: number): GiftRateResult {
+  giftGlobalHits = giftGlobalHits.filter((t) => now - t < GIFT_GLOBAL_WINDOW_MS);
+  const ipHits = (giftHitsByIp.get(ip) ?? []).filter((t) => now - t < GIFT_IP_WINDOW_MS);
+  if (ipHits.length >= GIFT_MAX_PER_IP) {
+    giftHitsByIp.set(ip, ipHits);
+    return 'ip';
+  }
+  if (giftGlobalHits.length >= GIFT_MAX_GLOBAL) {
+    return 'global';
+  }
+  ipHits.push(now);
+  giftHitsByIp.set(ip, ipHits);
+  giftGlobalHits.push(now);
+
+  // Bellek büyümesini önlemek için süresi dolmuş IP kayıtlarını ara ara temizle
+  if (giftHitsByIp.size > 5000) {
+    for (const [key, hits] of giftHitsByIp) {
+      if (hits.every((t) => now - t >= GIFT_IP_WINDOW_MS)) giftHitsByIp.delete(key);
+    }
+  }
+  return 'ok';
+}
+
+// Başka sitelerden tarayıcı üzerinden yapılan istekleri reddeder.
+function isCrossSiteRequest(req: Request): boolean {
+  const fetchSite = req.get('sec-fetch-site');
+  if (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none') {
+    return true;
+  }
+  const origin = req.get('origin');
+  if (!origin) return false;
+  try {
+    return new URL(origin).host !== req.get('host');
+  } catch {
+    return true;
+  }
+}
+
 async function createApp() {
   const app = express();
   app.disable('x-powered-by');
+  // Cloud Run gibi bir vekil sunucunun arkasında gerçek istemci IP'sini almak için
+  app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS ?? 1));
+
+  if (IS_PRODUCTION) {
+    app.use((_req: Request, res: Response, next: NextFunction) => {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+      res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+      res.setHeader('Strict-Transport-Security', 'max-age=15552000');
+      next();
+    });
+  }
+
   app.use(express.json({ limit: '8kb' }));
 
   // Privacy-first AI Gift Advisor proxy — strictly strips all participant names
   app.post('/api/gift-ideas', async (req: Request, res: Response) => {
+    if (isCrossSiteRequest(req)) {
+      res.status(403).json({ configured: true, error: 'Bu isteğe izin verilmiyor.' });
+      return;
+    }
+    const rate = takeGiftIdeasSlot(req.ip || 'unknown', Date.now());
+    if (rate !== 'ok') {
+      res.setHeader('Retry-After', rate === 'ip' ? '600' : '3600');
+      res.status(429).json({
+        configured: true,
+        error:
+          rate === 'ip'
+            ? 'Kısa sürede çok fazla öneri istedin. Lütfen birkaç dakika sonra tekrar dene.'
+            : 'Hediye önerileri şu an çok yoğun. Lütfen biraz sonra tekrar dene.',
+      });
+      return;
+    }
+
     const body = typeof req.body === 'object' && req.body !== null ? (req.body as Record<string, unknown>) : {};
     const rawValues = [body.budget, body.receiverClue, body.styleCategory, body.customHint];
     if (rawValues.some((v) => typeof v === 'string' && containsUnsafePayload(v))) {
@@ -282,4 +365,7 @@ async function createApp() {
   });
 }
 
-createApp();
+createApp().catch((err: unknown) => {
+  console.error('Sunucu başlatılamadı:', err instanceof Error ? err.message : err);
+  process.exit(1);
+});
