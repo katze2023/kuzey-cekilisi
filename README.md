@@ -149,7 +149,7 @@ NODE_ENV=production npm start
 
 Testler:
 ```bash
-npx tsx --test src/lib/*.test.ts
+npm test
 ```
 
 Bir sorgu için Firestore bileşik dizin isterse, tarayıcı konsolundaki bağlantıya tıklayarak dizini oluşturabilirsiniz.

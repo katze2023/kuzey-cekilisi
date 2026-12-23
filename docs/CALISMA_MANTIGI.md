@@ -281,7 +281,7 @@ Tarayıcı veritabanıyla doğrudan konuştuğu için asıl güvenlik `firestore
 | `treeLock.test.ts` | Mektup kilidi zamanları |
 | `i18n.test.ts`, `utils.test.ts` | Çeviri anahtarları, Türkçe ek kuralları |
 
-Çalıştırmak için: `npx tsx --test src/lib/*.test.ts`
+Çalıştırmak için: `npm test`
 
 ## 15. Bilinen sınırlar ve uyumsuzluklar
 

@@ -14,6 +14,7 @@ import {
   resolveFirebaseConfig,
   sanitizeFirestoreDatabaseId,
   validateUsername,
+  isFirebaseConfigured,
 } from './firebase';
 import {
   buildCreateDrawBatchPayloads,
@@ -40,6 +41,11 @@ import {
   updateUserDisplayName,
   type DrawRoomRecord,
 } from './drawService';
+
+
+// Testlerde gerçek Firebase projesi yoktur (ayarlar yalnızca .env.local'dan gelir).
+// Firebase yapılandırılmışsa oturumsuz çağrılar NOT_SIGNED_IN, yapılandırılmamışsa OFFLINE ile reddedilir.
+const EXPECTED_NO_SESSION_CODE = isFirebaseConfigured ? 'NOT_SIGNED_IN' : 'OFFLINE';
 
 test('validateUsername enforces lowercase ^[a-z0-9._-]{3,20}$ and normalizes leading @ and casing', () => {
   assert.equal(normalizeUsername('  @Ayse.Yilmaz_27 '), 'ayse.yilmaz_27');
@@ -424,7 +430,7 @@ test('closeOpenDrawRoom rejects non-creators, already-drawn rooms, and unauthent
   // Without an active Firebase Auth session, Firestore writes must fail with NOT_SIGNED_IN (no LocalMirrorState fallback)
   await assert.rejects(
     () => closeOpenDrawRoom(creator, openRoom),
-    (err: unknown) => (err as { code?: string })?.code === 'NOT_SIGNED_IN',
+    (err: unknown) => (err as { code?: string })?.code === EXPECTED_NO_SESSION_CODE,
   );
 });
 
@@ -718,15 +724,15 @@ test('normalizeTreeAtmosphereSettings clamps values and updateTreeSettings / upd
         creatorClue: 'Kupa',
         preventMutualPairs: true,
       }),
-    (err: unknown) => (err as { code?: string })?.code === 'NOT_SIGNED_IN',
+    (err: unknown) => (err as { code?: string })?.code === EXPECTED_NO_SESSION_CODE,
   );
   await assert.rejects(
     () => joinDrawByInviteCode(stranger, { inviteCode: 'K7M9P2' }),
-    (err: unknown) => (err as { code?: string })?.code === 'NOT_SIGNED_IN',
+    (err: unknown) => (err as { code?: string })?.code === EXPECTED_NO_SESSION_CODE,
   );
   await assert.rejects(
     () => leaveDrawRoom(stranger, 'draw_1'),
-    (err: unknown) => (err as { code?: string })?.code === 'NOT_SIGNED_IN',
+    (err: unknown) => (err as { code?: string })?.code === EXPECTED_NO_SESSION_CODE,
   );
   await assert.rejects(
     () =>
@@ -735,6 +741,6 @@ test('normalizeTreeAtmosphereSettings clamps values and updateTreeSettings / upd
         style: 'wax-envelope',
         message: 'Mutlu yıllar! <3',
       }),
-    (err: unknown) => (err as { code?: string })?.code === 'NOT_SIGNED_IN',
+    (err: unknown) => (err as { code?: string })?.code === EXPECTED_NO_SESSION_CODE,
   );
 });

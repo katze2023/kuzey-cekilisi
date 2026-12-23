@@ -11,6 +11,8 @@ Uygulamayı gerçek kullanıcılara açmadan önce yapılması gerekenler. Kodda
   - Başka sitelerden tarayıcı üzerinden gelen istekler reddediliyor
 - [x] Üretimde temel güvenlik başlıkları ekleniyor (`nosniff`, `Referrer-Policy`, `Permissions-Policy`, HSTS).
 - [x] Sunucu başlatılamazsa süreç hata koduyla kapanıyor (yayın platformu yeniden başlatabilsin diye).
+- [x] `npm install` sırasında çıkan esbuild sürüm çakışması giderildi; `npm test` komutu eklendi.
+- [x] Tür denetimi (`npm run lint`), 101 testin tamamı ve üretim derlemesi (`npm run build`) başarılı. Üretim sunucusunda istek sınırı, başka siteden gelen isteklerin reddi ve güvenlik başlıkları elle denendi.
 
 ## 1. Firebase Authentication
 - [ ] **Authorized domains:** Uygulamanın yayınlanacağı alan adını ekleyin (Authentication → Settings → Authorized domains). Eklenmezse Google ile giriş ve şifre sıfırlama bağlantıları çalışmaz.
